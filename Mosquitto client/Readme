@@ -1,1 +1,36 @@
+rssi_to_distance.py runs on the PC, not on the Cookie nodes. It is the processing step after the anchor has published the raw RSSI.
 
+What it corresponds to
+
+Mobile --beacon--> Anchor --MQTT--> Mosquitto (PC) --> rssi_to_distance.py --> distance
+                   (anchor_mqtt.c)                      (subscribes to raspberry/cookie/rssi,
+                                                         publishes raspberry/cookie/distance)
+The anchor only measures and publishes the raw RSSI, e.g. -63 dBm.
+The script is an MQTT client on the PC, like mosquitto_sub. It subscribes to the RSSI topic, smooths the values, converts them to meters and republishes the result.
+Later, Node-RED can subscribe to raspberry/cookie/distance instead of the raw RSSI.
+
+Where to put it
+
+In the same Ubuntu VM where Mosquitto runs, in any folder. In your GitHub repo, I suggest a pc/ folder next to the firmware folders. For example: anchor/anchor_mqtt.c, mobile/..., pc/rssi_to_distance.py.
+It does not go in Eclipse or in the Contiki project. You do not compile or flash it.
+
+How to run it
+
+Install the library once: pip install paho-mqtt.
+Start the usual Lab 4 setup. Each item below is a separate terminal:
+tunslip6 (border router connected)
+mosquitto -v
+In a third terminal, run python3 rssi_to_distance.py.
+In a fourth terminal, watch the result with mosquitto_sub -h localhost -t "raspberry/cookie/#".
+
+Once the anchor and mobile are running, the script prints lines like:
+
+anchor=1 tag=5 raw=-63 dBm median=-62.0 dBm -> distance=2.51 m
+
+The two values to calibrate
+At the top of the script, RSSI_1M = -45.0 and N = 2.5 are placeholders. Until you replace them, the distances will be wrong.
+
+Put the mobile at exactly 1 m from the anchor, read the RSSI on the serial port or in mosquitto_sub, and average about 20 values. That average is RSSI_1M.
+Repeat at 2 m, 3 m and 5 m. Adjust N until the printed distances match the real ones (2 to 3 indoors).
+
+You can also change BROKER = "localhost" if Mosquitto does not run on the same machine as the script.
