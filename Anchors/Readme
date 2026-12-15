@@ -1,1 +1,29 @@
+Lab 4 is already in the conversation: the node is an MQTT client that publishes straight to Mosquitto on the PC (node → RPL → border router → tunslip6 → broker). So the anchor becomes the Lab 4 mqtt-client.c, with the Si7021 part replaced by the RSSI beacon listener. I'll write the anchor and a small PC script.
 
+I wrote anchor_mqtt.c (the anchor, in the Lab 4 structure) and rssi_to_distance.py (the PC-side script). The anchor.c UDP version is no longer needed.
+
+How anchor_mqtt.c differs from your Lab 4 mqtt-client.c
+
+Sensor: the Si7021 code is removed. The anchor has no sensor and no periodic publication.
+Beacons: a UDP socket on port 8766 receives the beacons from the mobile. In the callback, the RSSI is read first, then the beacon is parsed and put in a queue of 4 entries.
+Publishing: the Lab 4 state machine publishes one queued beacon each time the MQTT out buffer is free. It does this on cookie-style JSON: {"a":1,"t":5,"seq":12,"rssi":-63,"uptime":120} on raspberry/cookie/rssi. This is the topic from your project proposal.
+Subscription: there is no subscription, so the node goes straight from CONNECTED to PUBLISHING.
+Polling: the beacon callback calls process_poll() only in the PUBLISHING state. In other states it would restart the connection procedure.
+
+Setup
+
+Use the same project-conf.h as Lab 4: broker fd00::1, org ID cookienode (not quickstart), and the same PAN ID and channel as the border router.
+Set ANCHOR_ID for each anchor. The MQTT client ID is built from the MAC address, so it is already unique.
+Run the Lab 4 bring-up: border router flashed, tunslip6, then mosquitto -v.
+
+Testing
+
+Run mosquitto_sub -h localhost -t "raspberry/cookie/#" to see the raw RSSI messages.
+For calibration, measure at 0.5 m, 1 m, 2 m, 3 m and 5 m. The anchor also prints each beacon on the serial port.
+Put the measured RSSI at 1 m in RSSI_1M and fit N in rssi_to_distance.py.
+Run the script. It applies a sliding median of 7 samples per (anchor, tag), estimates the distance and republishes it on raspberry/cookie/distance.
+
+Two points to check on the hardware
+
+If the RSSI is always 0, the driver does not fill PACKETBUF_ATTR_RSSI. Switch to the RADIO_PARAM_LAST_RSSI fallback in get_last_rssi().
+For now only one mobile and one anchor are used, so the queue is not a concern. With several tags at 1 beacon/s each, check that the queue never reports "Queue full".
