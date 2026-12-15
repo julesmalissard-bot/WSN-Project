@@ -43,9 +43,13 @@ PROCESS_THREAD(tag_process, ev, data)
 
   PROCESS_BEGIN();
 
+
+/*---------------------------------------------------------------------------*/
   //own ID: write it here before building (max 4 characters)
   snprintf(my_id, sizeof(my_id), "T1");
   printf("Hello, I am tag %s\n", my_id);
+
+/*---------------------------------------------------------------------------*/
 
   //seed of the random numbers = made from the ID
   seed = 0;
