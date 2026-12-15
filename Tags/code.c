@@ -8,7 +8,7 @@
 #include "net/packetbuf.h"
 #include "lib/random.h"
 
-#define BEACON_PORT     8888
+#define BEACON_PORT     8766
 #define BEACON_INTERVAL (2 * CLOCK_SECOND)   //2 s on average
 #define BEACON_JITTER   (CLOCK_SECOND / 4)   //+- 0.25 s
 
@@ -45,9 +45,9 @@ PROCESS_THREAD(tag_process, ev, data)
 
 
 /*---------------------------------------------------------------------------*/
-  //own ID: write it here before building (max 4 characters)
-  snprintf(my_id, sizeof(my_id), "T1");
-  printf("Hello, I am tag %s\n", my_id);
+  //tag ID: should be defferent numbers
+  snprintf(my_id, sizeof(my_id), "1");      //write here
+  snprintf(msg, sizeof(msg), "BEACON,%s,%u", my_id, seq);   //"B,..." → "BEACON,..."
 
 /*---------------------------------------------------------------------------*/
 
