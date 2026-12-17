@@ -1,0 +1,36 @@
+tracker.py: overview and usage
+Purpose
+
+tracker.py reads the RSSI reports that the anchors publish over MQTT. It decides which sector each tag is in and shows the result in a web page. It runs on the lab VM (Ubuntu 16.04, Python 3.5) and needs no extra installation.
+
+How it works
+
+The program runs three tasks at the same time, each in its own thread:
+
+Part	Function	When it runs	What it does
+1. Receive	receive_loop()	Every time a message arrives	Runs mosquitto_sub, prints each line, parses the JSON (a, t, rssi) and stores (arrival time, RSSI) for each (anchor, tag) pair.
+2. Decide	decide_loop() → decide()	Every 1 s	Computes the average RSSI over the last 5 s, then sets the tag's sector, the people count and the alert.
+3. Display	web_loop() → make_page()	Every time Firefox asks for the page	Builds an HTML page from the latest decision and serves it on port 8000. The page reloads itself every second.
+
+Decision rules (Part 2)
+
+No data from any anchor for 10 s: the tag has left and is listed under "Outside".
+No data in the last 5 s, but some in the last 10 s: the tag keeps its current sector.
+Otherwise the tag goes to the sector of the strongest anchor. It only switches sector if the new anchor is at least 3 dB stronger (hysteresis, to stop it flickering at the border).
+A sector with 2 or more people gets a red border (alert).
+
+The dots move between the corners of a small triangle each second. This only shows that the page is refreshing; it is not a measured position.
+
+Settings (top of the file): TOPIC, ANCHOR_SECTOR, AVG_WINDOW (5 s), EXIT_TIME (10 s), HYSTERESIS (3 dB), ALERT_COUNT (2), UPDATE_PERIOD (1 s), WEB_PORT (8000).
+
+Usage
+Copy tracker.py to the VM. The VM is reset every night, so do this each time (from GitHub or a USB stick).
+Connect the border router by USB-C and select Devices → USB → CP2102 in VirtualBox. The anchors and tags only need power.
+In terminal 1, start the border router link:
+sudo ./tunslip6 -s /dev/ttyUSB0 -B115200 fd00::1/64
+In terminal 2, start the MQTT broker:
+mosquitto -v
+In terminal 3, start the tracker:
+python3 tracker.py
+Open http://localhost:8000 in Firefox.
+To stop, press Ctrl+C in terminal 3.
