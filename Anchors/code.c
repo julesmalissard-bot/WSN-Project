@@ -198,9 +198,19 @@ beacon_rx_callback(struct simple_udp_connection *c,
   memcpy(buf, data, datalen);
   buf[datalen] = '\0';
 
-  if(sscanf(buf, "BEACON,%u,%u", &tag_id, &seq) != 2) {
+  /* parse "BEACON,<tag>,<seq>" without sscanf (sscanf needs libc system calls) */
+  if(strncmp(buf, "BEACON,", 7) != 0) {
     printf("Invalid beacon: %s\n", buf);
     return;
+  }
+  {
+    char *comma = strchr(buf + 7, ',');
+    if(comma == NULL) {
+      printf("Invalid beacon: %s\n", buf);
+      return;
+    }
+    tag_id = (unsigned int)atoi(buf + 7);
+    seq = (unsigned int)atoi(comma + 1);
   }
 
   /* Serial output: useful for the RSSI calibration at known distances */
