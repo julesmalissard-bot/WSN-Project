@@ -6,7 +6,7 @@
  *   Mobile tag --(UDP beacon, 1 hop)--> Anchor --(RPL/6LoWPAN)--> Border Router
  *        --(SLIP/tun0)--> Mosquitto broker (PC)
  *
- *   Listens  : UDP port 8766, beacons "BEACON,<tag_id>,<seq>"
+ *   Listens  : UDP port 8766, beacons "B,<tag_id>,<seq>"
  *   Publishes: raspberry/cookie/rssi
  *              {"a":<anchor>,"t":<tag>,"seq":<seq>,"rssi":<dBm>,"uptime":<s>}
  *
@@ -198,18 +198,18 @@ beacon_rx_callback(struct simple_udp_connection *c,
   memcpy(buf, data, datalen);
   buf[datalen] = '\0';
 
-  /* parse "BEACON,<tag>,<seq>" without sscanf (sscanf needs libc system calls) */
-  if(strncmp(buf, "BEACON,", 7) != 0) {
+  /* parse "B,<tag>,<seq>" without sscanf (sscanf needs libc system calls) */
+  if(strncmp(buf, "B,", 2) != 0) {
     printf("Invalid beacon: %s\n", buf);
     return;
   }
   {
-    char *comma = strchr(buf + 7, ',');
+    char *comma = strchr(buf + 2, ',');
     if(comma == NULL) {
       printf("Invalid beacon: %s\n", buf);
       return;
     }
-    tag_id = (unsigned int)atoi(buf + 7);
+    tag_id = (unsigned int)atoi(buf + 2);
     seq = (unsigned int)atoi(comma + 1);
   }
 
