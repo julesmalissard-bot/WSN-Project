@@ -1,7 +1,8 @@
 /*
  * anchor_mqtt.c : Fixed anchor of the RSSI tracking system (MQTT version)
  *
- * Based on the Lab 4 mqtt-client.c.
+ * Based on the Lab 4 mqtt-client.c: the Si7021 sensor part is replaced by
+ * the reception of beacons coming from the mobile tag.
  *
  *   Mobile tag --(UDP beacon, 1 hop)--> Anchor --(RPL/6LoWPAN)--> Border Router
  *        --(SLIP/tun0)--> Mosquitto broker (PC)
@@ -9,6 +10,12 @@
  *   Listens  : UDP port 8766, beacons "B,<tag_id>,<seq>"
  *   Publishes: raspberry/cookie/rssi
  *              {"a":<anchor>,"t":<tag>,"seq":<seq>,"rssi":<dBm>,"uptime":<s>}
+ *
+ * The code has two cooperating parts:
+ *   A) beacon_rx_callback(): receives a beacon, measures its RSSI and stores
+ *      it in a small queue.
+ *   B) the MQTT state machine (same as Lab 4): connects to the broker and
+ *      publishes the queued measurements.
  *
  * project-conf.h: same as Lab 4 (broker "fd00::1", org id "cookienode", ...)
  */
@@ -61,7 +68,7 @@
 #define MQTT_CLIENT_USERNAME "mqtt-cookie"
 #endif
 
-#define MQTT_CLIENT_STATUS_LED LEDS_GREEN   /* connection / publish feedback */
+#define MQTT_CLIENT_STATUS_LED LEDS_RED  /* connection / publish feedback */
 
 /*---------------------------------------------------------------------------*/
 /* Anchor settings */
@@ -70,7 +77,7 @@
 #define LAB_PUB_TOPIC        "raspberry/cookie/rssi" /* anchor -> broker */
 
 #define BEACON_QUEUE_LEN     4      /* beacons waiting to be published */
-#define PUBLISH_CHECK_PERIOD (CLOCK_SECOND >> 2)
+#define PUBLISH_CHECK_PERIOD (CLOCK_SECOND >> 2)  /* check the queue every 0.25 s */
 
 /*---------------------------------------------------------------------------*/
 /* Timing */
@@ -85,17 +92,17 @@
 #define RECONNECT_INTERVAL       (CLOCK_SECOND * 2)
 #define RECONNECT_ATTEMPTS       RETRY_FOREVER
 #define CONNECTION_STABLE_TIME   (CLOCK_SECOND * 5)
-static struct timer connection_life;
+static struct timer connection_life; /* connection considered stable after 5 s */
 static uint8_t connect_attempt;
 
 /* State machine states */
 static uint8_t state;
-#define STATE_INIT           0
-#define STATE_REGISTERED     1
-#define STATE_CONNECTING     2
-#define STATE_CONNECTED      3
-#define STATE_PUBLISHING     4
-#define STATE_DISCONNECTED   5
+#define STATE_INIT           0 /* register the MQTT connection            */
+#define STATE_REGISTERED     1 /* waiting for a global IPv6 address (RPL) */
+#define STATE_CONNECTING     2 /* TCP/MQTT connection in progress         */
+#define STATE_CONNECTED      3 /* MQTT connection established             */
+#define STATE_PUBLISHING     4  /* normal operation: publish measurements  */
+#define STATE_DISCONNECTED   5 /* connection lost: retry                  */
 #define STATE_CONFIG_ERROR   0xFE
 #define STATE_ERROR          0xFF
 
@@ -128,23 +135,25 @@ typedef struct mqtt_client_config {
 #define BUFFER_SIZE          64
 #define APP_BUFFER_SIZE      128
 
-static char client_id[BUFFER_SIZE];
-static char pub_topic[BUFFER_SIZE];
+static char client_id[BUFFER_SIZE]; /* MQTT client id (unique per node)  */
+static char pub_topic[BUFFER_SIZE];  /* topic on which we publish         */
 
-static struct mqtt_connection conn;
-static char app_buffer[APP_BUFFER_SIZE];
-static struct etimer publish_periodic_timer;
-static struct ctimer ct;
+static struct mqtt_connection conn;  /* the MQTT connection               */
+static char app_buffer[APP_BUFFER_SIZE]; /* JSON message being published */
+static struct etimer publish_periodic_timer;  /* drives the state machine */
+static struct ctimer ct;   /* turns the status LED off          */
 static const char *broker_ip = MQTT_CLIENT_BROKER_IP_ADDR;
 static mqtt_client_config_t conf;
 
-static struct simple_udp_connection beacon_conn;
+static struct simple_udp_connection beacon_conn; /* UDP socket for beacons */
 
-/* Queue of beacons received by UDP and waiting to be published */
+/* Queue of beacons received by UDP and waiting to be published.
+ * It is a circular buffer: q_head is the oldest entry, q_count how many
+ * entries are waiting. */
 struct beacon_report {
-  unsigned int tag_id;
-  unsigned int seq;
-  int rssi;
+  unsigned int tag_id;  /* which tag sent the beacon       */
+  unsigned int seq;  /* its sequence number             */
+  int rssi; /* RSSI measured on reception, dBm */
 };
 static struct beacon_report beacon_queue[BEACON_QUEUE_LEN];
 static uint8_t q_head = 0;    /* next entry to publish */
